@@ -1,35 +1,47 @@
 package ru.home.skoda.scanner.j2534
 
+import ru.home.skoda.scanner.bridge.BridgeClient
 import ru.home.skoda.scanner.session.J2534TransportFactory
 import ru.home.skoda.scanner.transport.Transport
 
+/**
+ * ISO15765 transport via the **32-bit** `scanner-bridge` process.
+ *
+ * The Compose Desktop app stays on JDK 21 x64; the bridge loads `smj2534.dll`.
+ */
 class J2534Transport(
     private val dllPath: String,
     private val baudrate: Int = 500_000,
+    private val client: BridgeClient = BridgeClient(),
 ) : Transport {
-    private var pt: PassThru? = null
+    private var _connected = false
     private var txId = 0x7E0
     private var rxId = 0x7E8
 
-    override val connected: Boolean
-        get() = pt?.channelId != null
+    override val connected: Boolean get() = _connected
 
     override fun connect() {
-        val p = PassThru(dllPath)
-        p.open()
+        client.start()
         try {
-            p.connect(baudrate = baudrate)
-            p.startIso15765FlowFilter(0x7E0, 0x7E8)
+            client.open(dllPath)
+            client.connect(baudrate)
+            txId = 0x7E0
+            rxId = 0x7E8
+            _connected = true
         } catch (e: Exception) {
-            p.close()
+            client.close()
+            _connected = false
             throw e
         }
-        pt = p
     }
 
     override fun disconnect() {
-        pt?.close()
-        pt = null
+        try {
+            client.bridgeClose()
+        } catch (_: Exception) {
+        }
+        client.close()
+        _connected = false
     }
 
     override fun request(
@@ -38,26 +50,13 @@ class J2534Transport(
         rxId: Int,
         timeoutMs: Int,
     ): ByteArray {
-        val p = pt ?: error("J2534Transport not connected")
+        check(_connected) { "J2534Transport not connected" }
         if (txId != this.txId || rxId != this.rxId) {
-            p.stopFilter()
-            p.startIso15765FlowFilter(txId, rxId)
+            client.filter(txId, rxId)
             this.txId = txId
             this.rxId = rxId
         }
-        p.write(payload, canId = txId, timeoutMs = timeoutMs)
-        val reads = maxOf(1, timeoutMs / 50)
-        repeat(reads) {
-            for (data in p.read(timeoutMs = minOf(50, timeoutMs))) {
-                if (data.size < 5) continue
-                val msgId = ((data[0].toInt() and 0xFF) shl 24) or
-                    ((data[1].toInt() and 0xFF) shl 16) or
-                    ((data[2].toInt() and 0xFF) shl 8) or
-                    (data[3].toInt() and 0xFF)
-                if (msgId == rxId) return data.copyOfRange(4, data.size)
-            }
-        }
-        error("no response from 0x${rxId.toString(16)} within ${timeoutMs} ms")
+        return client.request(payload, txId, rxId, timeoutMs)
     }
 
     companion object {
