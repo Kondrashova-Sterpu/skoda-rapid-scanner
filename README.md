@@ -1,57 +1,69 @@
 # Skoda Rapid Scanner (Scanmatik-2 / J2534)
 
-Origin: [stereksterina/skoda-rapid-scanner](https://origin.cursor.com/git/stereksterina/skoda-rapid-scanner.git)
+Origin: [stereksterina/skoda-rapid-scanner](https://origin.cursor.com/git/stereksterina/skoda-rapid-scanner.git)  
+GitHub mirror: [Kondrashova-Sterpu/skoda-rapid-scanner](https://github.com/Kondrashova-Sterpu/skoda-rapid-scanner)
 
 Windows MVP diagnostic mini-app for **Škoda Rapid 2018** via **Scanmatik SM2** PassThru.
 
-**Stack:** Python 3.10+ (stdlib + Tkinter). Chosen over C# for faster home-lab iteration, easy mock testing on Linux CI, and a clear path to a thin 32-bit native bridge later if needed.
+## Stack
+
+**Kotlin** with:
+
+- `scanner-common` — OBD/UDS protocols, mock transport, session facade (no native deps; reusable for Android later)
+- `scanner-desktop` — **Compose Desktop** UI + **JNA** J2534 PassThru
+
+**Why Compose Desktop (not Swing):** closer path to Compose Multiplatform / Android UI later, while keeping Windows-first MVP. Shared logic stays in `scanner-common`.
+
+> The earlier Python/Tkinter MVP was removed; Kotlin is the source of truth (see git history if needed).
 
 ## What works (MVP)
 
 | Feature | Status |
 | --- | --- |
 | Connect (Mock) | Done — no hardware |
-| Connect (J2534 Scanmatik) | Scaffolded — needs Windows + driver + **32-bit Python** |
-| List J2534 devices | Done (Windows registry) |
+| Connect (J2534 Scanmatik) | Scaffolded — needs Windows + driver + **32-bit JVM** |
+| List J2534 devices | Done (Windows registry via `reg query`) |
 | List ECUs (address sweep) | Best-effort probe of known OBD/VAG IDs |
 | Read / clear OBD DTCs | Done (Mode 03 / 04) |
 | Read / clear UDS DTCs | Done (0x19 / 0x14) |
 | Live engine params | Done (RPM, speed, coolant, MAP, throttle, IAT) |
-| Coding / flashing | **Out of scope** (intentionally not implemented) |
+| Coding / flashing | **Out of scope** |
+
+## 32-bit DLL constraint
+
+Scanmatik `smj2534.dll` is **32-bit**. A 64-bit JVM cannot load it via JNA.
+
+- Prefer a **32-bit JDK 17+** on Windows for in-process J2534
+- Or (future) a small 32-bit bridge process + 64-bit Compose UI
+- Mock mode works on any JVM (including this Linux CI / 64-bit)
 
 ## Requirements
 
-- Windows 10/11 for real hardware
-- Scanmatik SM2 + J2534 driver from [scanmatik.ru](https://scanmatik.ru/) (see [docs/install-scanmatik.md](docs/install-scanmatik.md))
-- **32-bit CPython** to `LoadLibrary` `smj2534.dll` (the vendor DLL is 32-bit)
-- Or any Python 3.10+ for **Mock** mode (Linux/macOS/Windows)
+- JDK 21+ recommended (17+ OK; **32-bit** JDK required for real Scanmatik hardware)
+- Windows 10/11 + Scanmatik SM2 J2534 driver from [scanmatik.ru](https://scanmatik.ru/) — see [docs/install-scanmatik.md](docs/install-scanmatik.md)
+- Gradle Wrapper (`./gradlew`)
 
-## Quick start
+## How to run
 
 ```powershell
-cd <this-repo>
-py -3.12-32 -m venv .venv   # prefer 32-bit on Windows for J2534
-.\.venv\Scripts\activate
-pip install -e ".[dev]"
-python -m skoda_scanner          # GUI
-pytest                           # mock tests
-```
+# Tests (mock — any OS)
+.\gradlew.bat :scanner-common:test
 
-Linux / without adapter:
+# Desktop UI
+.\gradlew.bat :scanner-desktop:run
+```
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-python -c "from skoda_scanner.session import DiagnosticSession; s=DiagnosticSession(); s.connect_mock(); print(s.read_vin(), s.read_live())"
-pytest
+./gradlew :scanner-common:test
+./gradlew :scanner-desktop:run   # GUI; use Mock connect without adapter
 ```
 
-## Architecture
+## Architecture / Android
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) and the Android sketch in [docs/android-path.md](docs/android-path.md).
+See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/android-path.md](docs/android-path.md).
 
 ## Safety
 
-- Ignition ON, engine as required by the procedure; do not clear DTCs before recording them.
-- Never use this tool for coding, flashing, or immobilizer work.
-- Close the official Scanmatik diagnostic app while using J2534 (driver guideline).
+- Ignition ON as required; record DTCs before clearing
+- No coding, flashing, or immobilizer work
+- Close the official Scanmatik app while using J2534

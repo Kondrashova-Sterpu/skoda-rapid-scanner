@@ -1,34 +1,34 @@
-# Architecture — Skoda Rapid Scanner
+# Architecture — Skoda Rapid Scanner (Kotlin)
 
 ## Goals (v1)
 
-Windows-first OBD/UDS reader for Škoda Rapid 2018 using Scanmatik-2 as a SAE J2534 PassThru VCI. No coding, flashing, or security-access workflows.
+Windows-first OBD/UDS reader for Škoda Rapid 2018 using Scanmatik-2 as SAE J2534 PassThru. No coding/flashing.
 
-## Why Python
+## Stack choice
 
-- Fast scaffold for ctypes PassThru + Tkinter UI
-- Mock transport runs on Linux (this cloud agent) without hardware
-- Same protocol code can later sit behind a C#/C++ 32-bit bridge process if 64-bit GUI is preferred
-
-C# remains a good v2 option for a single 32-bit WinForms/WPF binary that loads `smj2534.dll` in-process.
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Language | Kotlin | JVM/Android continuity; typed protocols |
+| UI (Windows) | Compose Desktop | Path to Compose Multiplatform on Android; not Swing |
+| Native VCI | JNA → `smj2534.dll` | Standard PassThru; same API as ctypes |
+| Modules | `scanner-common` + `scanner-desktop` | Shared logic without JNA/UI for future Android |
 
 ## Layers
 
 ```
 ┌─────────────────────────────────────────┐
-│  GUI (Tkinter) / CLI facade             │
-│  skoda_scanner.gui / session            │
+│  Compose Desktop (scanner-desktop)      │
 └─────────────────┬───────────────────────┘
                   │
 ┌─────────────────▼───────────────────────┐
-│  Protocols: OBD-II (J1979) + UDS 14229  │
-│  (read/clear DTC, live PIDs, DID F190)  │
+│  DiagnosticSession (scanner-common)     │
+│  OBD-II + UDS (no 0x2E/0x31/0x34)       │
 └─────────────────┬───────────────────────┘
                   │
 ┌─────────────────▼───────────────────────┐
-│  Transport ABC                          │
-│   ├─ MockTransport (fixtures)           │
-│   └─ J2534Transport → PassThru ctypes   │
+│  Transport                              │
+│   ├─ MockTransport (common)             │
+│   └─ J2534Transport + JNA (desktop)     │
 └─────────────────┬───────────────────────┘
                   │
 ┌─────────────────▼───────────────────────┐
@@ -37,26 +37,19 @@ C# remains a good v2 option for a single 32-bit WinForms/WPF binary that loads `
 └─────────────────────────────────────────┘
 ```
 
-## Vehicle addressing (Rapid 2018)
+## 32-bit constraint
 
-- Primary path: **ISO 15765-4** on 11-bit CAN, engine physical `7E0`/`7E8`, functional `7DF`
-- UDS services used: `0x10` (optional), `0x22`, `0x19`, `0x14`, `0x3E`
-- OBD modes used: `01`, `03`, `04`, `09`
-- VAG module IDs in `vehicle/skoda_rapid_2018.py` are **hints** for ECU listing; real Rapid layouts vary (MQB vs older Rapid). Confirm on the car; deeper VAG gateway routing / TP2.0 is future work
-- **Not implemented:** `0x2E` write DID, `0x31` routine, `0x34`/`0x36`/`0x37` download (flash)
+`smj2534.dll` is 32-bit. Options:
 
-## Bit-width constraint
+1. 32-bit JDK 17+ for the whole desktop app (MVP)
+2. Later: 32-bit bridge + 64-bit Compose UI over IPC
 
-Scanmatik registers a **32-bit** `FunctionLibrary`. Options:
+## Vehicle addressing
 
-1. Run the whole app under 32-bit Python (MVP default)
-2. Later: small 32-bit bridge (`smbridge`-style) + 64-bit GUI over stdin/stdout JSON
+- Engine OBD: `7E0` / `7E8`
+- Functional: `7DF`
+- VAG UDS probe IDs in `SkodaRapid2018.kt` are hints — confirm on car
 
 ## Android (later)
 
-J2534 is Windows-centric. Android needs either:
-
-- Scanmatik Wi‑Fi/BT vendor protocol or SDK (research; see `docs/android-path.md`)
-- Or a Windows/Linux relay that exposes ISO-TP over TCP to a phone UI
-
-Do not expect to load `smj2534.dll` on Android.
+J2534 stays Windows-only. Reuse `scanner-common`; add Android UI + Wi‑Fi/SDK or PC relay. See `docs/android-path.md`.
