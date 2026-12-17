@@ -77,16 +77,16 @@ class ObdClient(
 
     fun readLiveBasics(): List<LiveParam> {
         val specs = listOf(
-            Spec(0x0C, "Engine RPM", "rpm") { r ->
+            Spec(0x0C, "Обороты двигателя", "об/мин") { r ->
                 if (r.size < 2) 0.0 else (((r[0].toInt() and 0xFF) shl 8) or (r[1].toInt() and 0xFF)) / 4.0
             },
-            Spec(0x0D, "Vehicle speed", "km/h") { r -> (r.getOrNull(0)?.toInt()?.and(0xFF) ?: 0).toDouble() },
-            Spec(0x05, "Coolant temp", "°C") { r -> ((r.getOrNull(0)?.toInt()?.and(0xFF) ?: 40) - 40).toDouble() },
-            Spec(0x0B, "MAP", "kPa") { r -> (r.getOrNull(0)?.toInt()?.and(0xFF) ?: 0).toDouble() },
-            Spec(0x11, "Throttle", "%") { r ->
+            Spec(0x0D, "Скорость", "км/ч") { r -> (r.getOrNull(0)?.toInt()?.and(0xFF) ?: 0).toDouble() },
+            Spec(0x05, "Темп. ОЖ", "°C") { r -> ((r.getOrNull(0)?.toInt()?.and(0xFF) ?: 40) - 40).toDouble() },
+            Spec(0x0B, "MAP", "кПа") { r -> (r.getOrNull(0)?.toInt()?.and(0xFF) ?: 0).toDouble() },
+            Spec(0x11, "Дроссель", "%") { r ->
                 ((r.getOrNull(0)?.toInt()?.and(0xFF) ?: 0) * 100.0) / 255.0
             },
-            Spec(0x0F, "Intake air temp", "°C") { r ->
+            Spec(0x0F, "Темп. впуска", "°C") { r ->
                 ((r.getOrNull(0)?.toInt()?.and(0xFF) ?: 40) - 40).toDouble()
             },
         )
@@ -95,7 +95,7 @@ class ObdClient(
                 val raw = readPid(spec.pid)
                 LiveParam(spec.pid, spec.name, round(spec.decode(raw) * 10) / 10.0, spec.unit, raw)
             } catch (e: Exception) {
-                LiveParam(spec.pid, "${spec.name} (err)", Double.NaN, spec.unit, e.message?.toByteArray() ?: byteArrayOf())
+                LiveParam(spec.pid, "${spec.name} (ошибка)", Double.NaN, spec.unit, e.message?.toByteArray() ?: byteArrayOf())
             }
         }
     }

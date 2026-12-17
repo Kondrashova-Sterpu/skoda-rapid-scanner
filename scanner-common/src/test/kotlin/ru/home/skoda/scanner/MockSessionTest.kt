@@ -32,8 +32,8 @@ class MockSessionTest {
         assertTrue(s.readUdsDtcs().isNotEmpty())
 
         val live = s.readLive()
-        assertTrue(live.any { it.name == "Engine RPM" })
-        val rpm = live.first { it.name == "Engine RPM" }
+        assertTrue(live.any { it.name == "Обороты двигателя" })
+        val rpm = live.first { it.name == "Обороты двигателя" }
         assertEquals(2000.0, rpm.value, 0.1)
 
         s.clearObdDtcs()
@@ -50,7 +50,7 @@ class MockSessionTest {
         val s = DiagnosticSession()
         s.connectMock()
         val found = s.listEcus()
-        assertTrue(found.any { it.name.startsWith("Engine") })
+        assertTrue(found.any { it.name.startsWith("Двигатель") })
         s.disconnect()
     }
 }

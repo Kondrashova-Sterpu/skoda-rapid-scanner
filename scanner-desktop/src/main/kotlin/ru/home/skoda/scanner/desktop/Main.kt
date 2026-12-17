@@ -43,7 +43,7 @@ fun main() = application {
             session.disconnect()
             exitApplication()
         },
-        title = "Skoda Rapid Scanner — Scanmatik J2534 MVP",
+        title = "Сканер Skoda Rapid — Scanmatik J2534 (MVP)",
         state = rememberWindowState(width = 900.dp, height = 640.dp),
     ) {
         MaterialTheme {
@@ -54,8 +54,14 @@ fun main() = application {
 
 @Composable
 private fun ScannerApp(session: DiagnosticSession) {
-    var status by remember { mutableStateOf("Disconnected — use Mock without hardware") }
-    var log by remember { mutableStateOf("Scope: read/clear DTC + live OBD. No coding/flashing.\n") }
+    var status by remember {
+        mutableStateOf("Нет соединения — для проверки без адаптера используйте Mock")
+    }
+    var log by remember {
+        mutableStateOf(
+            "Назначение: чтение/очистка DTC и живые параметры OBD. Кодирование и прошивка не поддерживаются.\n",
+        )
+    }
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
 
@@ -65,7 +71,7 @@ private fun ScannerApp(session: DiagnosticSession) {
 
     DisposableEffect(Unit) {
         val listener: (String) -> Unit = { line ->
-            // Bridge stderr arrives off the UI thread.
+            // Сообщения bridge приходят не из UI-потока.
             scope.launch { append(line) }
         }
         BridgeLog.addListener(listener)
@@ -78,7 +84,7 @@ private fun ScannerApp(session: DiagnosticSession) {
                 runCatching { block() }.fold(
                     onSuccess = { "[$title] $it" },
                     onFailure = { ex ->
-                        "[$title] ERROR: ${ex.message ?: ex::class.simpleName}"
+                        "[$title] ОШИБКА: ${ex.message ?: ex::class.simpleName}"
                     },
                 )
             }
@@ -91,90 +97,90 @@ private fun ScannerApp(session: DiagnosticSession) {
             Button(onClick = {
                 runCatching {
                     val info = session.connectMock()
-                    status = "Connected: ${info.deviceName} (${info.mode})"
-                    append("Mock transport ready.")
-                }.onFailure { append("Mock ERROR: ${it.message}") }
-            }) { Text("Mock connect") }
+                    status = "Подключено: ${info.deviceName} (${info.mode})"
+                    append("Mock-транспорт готов.")
+                }.onFailure { append("Mock ОШИБКА: ${it.message}") }
+            }) { Text("Mock-подключение") }
 
             Button(onClick = {
                 runBg("J2534") {
                     val info = session.connectJ2534()
-                    status = "Connected: ${info.deviceName}"
+                    status = "Подключено: ${info.deviceName}"
                     "${info.deviceName} @ ${info.dllPath}"
                 }
-            }) { Text("J2534 connect") }
+            }) { Text("Подключить J2534") }
 
             Button(onClick = {
                 session.disconnect()
-                status = "Disconnected"
-                append("Disconnected.")
-            }) { Text("Disconnect") }
+                status = "Нет соединения"
+                append("Отключено.")
+            }) { Text("Отключить") }
 
             Button(onClick = {
                 val devices = session.listDevices()
-                if (devices.isEmpty()) append("No J2534 devices.")
+                if (devices.isEmpty()) append("Устройства J2534 не найдены.")
                 else devices.forEach {
                     val mark = if (it.isScanmatik) " [Scanmatik]" else ""
-                    append("Device:$mark ${it.vendor} / ${it.name} -> ${it.functionLibrary}")
+                    append("Устройство:$mark ${it.vendor} / ${it.name} -> ${it.functionLibrary}")
                 }
-            }) { Text("List devices") }
+            }) { Text("Список устройств") }
         }
 
         Text(status, style = MaterialTheme.typography.subtitle1)
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = {
-                if (!session.connected) append("Not connected")
-                else runBg("ECUs") {
+                if (!session.connected) append("Сначала подключитесь")
+                else runBg("ЭБУ") {
                     session.listEcus().joinToString("; ") {
                         "${it.name} tx=0x${it.txId.toString(16)} rx=0x${it.rxId.toString(16)}"
-                    }.ifBlank { "no ECUs answered probe" }
+                    }.ifBlank { "ни один ЭБУ не ответил на опрос" }
                 }
-            }) { Text("List ECUs") }
+            }) { Text("Список ЭБУ") }
 
             Button(onClick = {
-                if (!session.connected) append("Not connected")
+                if (!session.connected) append("Сначала подключитесь")
                 else runBg("VIN") { session.readVin() }
-            }) { Text("Read VIN") }
+            }) { Text("Читать VIN") }
 
             Button(onClick = {
-                if (!session.connected) append("Not connected")
+                if (!session.connected) append("Сначала подключитесь")
                 else runBg("OBD DTC") {
-                    session.readObdDtcs().joinToString(", ") { it.code }.ifBlank { "(none)" }
+                    session.readObdDtcs().joinToString(", ") { it.code }.ifBlank { "(нет)" }
                 }
-            }) { Text("Read OBD DTCs") }
+            }) { Text("Читать OBD DTC") }
 
             Button(onClick = {
-                if (!session.connected) append("Not connected")
-                else runBg("Clear OBD") {
+                if (!session.connected) append("Сначала подключитесь")
+                else runBg("Очистка OBD") {
                     session.clearObdDtcs()
-                    "ok"
+                    "готово"
                 }
-            }) { Text("Clear OBD DTCs") }
+            }) { Text("Очистить OBD DTC") }
 
             Button(onClick = {
-                if (!session.connected) append("Not connected")
+                if (!session.connected) append("Сначала подключитесь")
                 else runBg("UDS DTC") {
                     session.readUdsDtcs().joinToString(", ") {
                         "${it.code}(st=${it.status.toString(16).padStart(2, '0')})"
-                    }.ifBlank { "(none)" }
+                    }.ifBlank { "(нет)" }
                 }
-            }) { Text("Read UDS DTCs") }
+            }) { Text("Читать UDS DTC") }
 
             Button(onClick = {
-                if (!session.connected) append("Not connected")
-                else runBg("Clear UDS") {
+                if (!session.connected) append("Сначала подключитесь")
+                else runBg("Очистка UDS") {
                     session.clearUdsDtcs()
-                    "ok"
+                    "готово"
                 }
-            }) { Text("Clear UDS DTCs") }
+            }) { Text("Очистить UDS DTC") }
 
             Button(onClick = {
-                if (!session.connected) append("Not connected")
-                else runBg("Live") {
+                if (!session.connected) append("Сначала подключитесь")
+                else runBg("Живые") {
                     session.readLive().joinToString(" | ") { "${it.name}=${it.value}${it.unit}" }
                 }
-            }) { Text("Live params") }
+            }) { Text("Живые параметры") }
         }
 
         Text(
@@ -187,8 +193,9 @@ private fun ScannerApp(session: DiagnosticSession) {
         )
 
         Text(
-            "Windows: JDK 21 x64 app + 32-bit scanner-bridge (SKODA_BRIDGE_JAVA → x86 java.exe). " +
-                "Install Scanmatik J2534 from scanmatik.ru. Mock works without hardware/bridge.",
+            "Windows: приложение на JDK 21 x64 + 32-битный scanner-bridge " +
+                "(SKODA_BRIDGE_JAVA → x86 java.exe). Драйвер Scanmatik J2534 — с scanmatik.ru. " +
+                "Mock работает без адаптера и без bridge.",
             style = MaterialTheme.typography.caption,
         )
     }

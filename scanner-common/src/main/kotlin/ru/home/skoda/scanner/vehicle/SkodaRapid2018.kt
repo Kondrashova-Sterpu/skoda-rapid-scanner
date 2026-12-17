@@ -10,26 +10,26 @@ import ru.home.skoda.scanner.transport.Transport
  * VAG module IDs below are exploratory hints for ECU listing.
  */
 val ENGINE_OBD = EcUAddress(
-    name = "Engine (OBD)",
+    name = "Двигатель (OBD)",
     txId = 0x7E0,
     rxId = 0x7E8,
     notes = "ISO15765 physical; Mode 01/03/04/09 + UDS 0x19/0x14/0x22",
 )
 
 val TRANSMISSION_OBD = EcUAddress(
-    name = "Transmission (OBD)",
+    name = "КПП (OBD)",
     txId = 0x7E1,
     rxId = 0x7E9,
-    notes = "May NRC on some Rapid configs",
+    notes = "На части Rapid может отвечать NRC",
 )
 
 val VAG_UDS_PROBE_HINTS: List<EcUAddress> = listOf(
     ENGINE_OBD,
     TRANSMISSION_OBD,
-    EcUAddress("ABS/ESP", 0x713, 0x77D, "VAG UDS — verify on vehicle"),
-    EcUAddress("Airbag", 0x715, 0x77F, "VAG UDS — verify on vehicle"),
-    EcUAddress("Gateway", 0x710, 0x77A, "VAG UDS — verify on vehicle"),
-    EcUAddress("Instrument", 0x714, 0x77E, "VAG UDS — verify on vehicle"),
+    EcUAddress("ABS/ESP", 0x713, 0x77D, "VAG UDS — проверить на авто"),
+    EcUAddress("Подушки", 0x715, 0x77F, "VAG UDS — проверить на авто"),
+    EcUAddress("Шлюз", 0x710, 0x77A, "VAG UDS — проверить на авто"),
+    EcUAddress("Приборка", 0x714, 0x77E, "VAG UDS — проверить на авто"),
 )
 
 fun probeEcuPresent(transport: Transport, addr: EcUAddress, timeoutMs: Int = 300): Boolean {
