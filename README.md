@@ -32,12 +32,14 @@ Desktop stays on JDK 21 x64; bridge runs under **JDK 17 x86**. See [docs/bridge-
 
 ## How to run (Windows)
 
+Set env vars in **PowerShell** (not cmd.exe — `$env:…` is PowerShell syntax).
+
 ```powershell
-# 1) Build bridge JAR (any JDK)
+# 1) Build bridge JAR (targets Java 17 bytecode; desktop stays on 21)
 .\gradlew.bat :scanner-bridge:jar
 
-# 2) Point at 32-bit java.exe (Adoptium/Temurin x86 JDK 17)
-$env:SKODA_BRIDGE_JAVA = "C:\Program Files (x86)\Eclipse Adoptium\jdk-17.*\bin\java.exe"
+# 2) Point at 32-bit java.exe (Adoptium/Temurin **x86** JDK 17)
+$env:SKODA_BRIDGE_JAVA = "C:\Program Files (x86)\Eclipse Adoptium\jdk-17.0.13+11-hotspot\bin\java.exe"
 $env:SKODA_BRIDGE_JAR  = "$PWD\scanner-bridge\build\libs\scanner-bridge-1.0.0.jar"
 
 # 3) Desktop UI (JDK 21 x64 is fine)

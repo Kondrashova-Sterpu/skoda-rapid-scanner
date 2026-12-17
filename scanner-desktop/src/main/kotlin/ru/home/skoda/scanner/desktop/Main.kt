@@ -12,6 +12,7 @@ import androidx.compose.material.Button
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,7 @@ import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.home.skoda.scanner.bridge.BridgeLog
 import ru.home.skoda.scanner.j2534.J2534Transport
 import ru.home.skoda.scanner.j2534.WindowsJ2534Discovery
 import ru.home.skoda.scanner.session.DiagnosticSession
@@ -61,12 +63,23 @@ private fun ScannerApp(session: DiagnosticSession) {
         log += line + "\n"
     }
 
+    DisposableEffect(Unit) {
+        val listener: (String) -> Unit = { line ->
+            // Bridge stderr arrives off the UI thread.
+            scope.launch { append(line) }
+        }
+        BridgeLog.addListener(listener)
+        onDispose { BridgeLog.removeListener(listener) }
+    }
+
     fun runBg(title: String, block: () -> String) {
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { block() }.fold(
                     onSuccess = { "[$title] $it" },
-                    onFailure = { "[$title] ERROR: ${it.message}" },
+                    onFailure = { ex ->
+                        "[$title] ERROR: ${ex.message ?: ex::class.simpleName}"
+                    },
                 )
             }
             append(result)
