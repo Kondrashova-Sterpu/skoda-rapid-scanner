@@ -1,3 +1,0 @@
-# Runtime: stdlib only (ctypes, tkinter, winreg on Windows).
-# Dev / tests:
-pytest>=7.4
