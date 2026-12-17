@@ -24,6 +24,11 @@ import java.nio.charset.StandardCharsets
  * Responses: `{"id":N,"ok":true,...}` or `{"id":N,"ok":false,"error":"..."}`.
  */
 fun main() {
+    Thread.setDefaultUncaughtExceptionHandler { t, e ->
+        System.err.println("uncaught in ${t.name}: ${e.javaClass.name}: ${e.message}")
+        e.printStackTrace(System.err)
+    }
+
     val bitness = System.getProperty("sun.arch.data.model") ?: "?"
     System.err.println("scanner-bridge starting (JVM ${bitness}-bit)")
     if (bitness == "64") {
@@ -36,21 +41,35 @@ fun main() {
     val session = BridgeSession()
     val reader = BufferedReader(InputStreamReader(System.`in`, StandardCharsets.UTF_8))
     while (true) {
-        val line = reader.readLine() ?: break
+        val line = try {
+            reader.readLine()
+        } catch (e: Throwable) {
+            System.err.println("stdin read failed: ${e.message}")
+            break
+        } ?: break
         if (line.isBlank()) continue
+        // Catch Throwable — UnsatisfiedLinkError (DLL bitness) is an Error, not Exception.
         val response = try {
             handleLine(session, line)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            System.err.println("cmd error: ${e.javaClass.simpleName}: ${e.message}")
+            e.printStackTrace(System.err)
             val id = JsonLite.intField(line, "id") ?: 0
             JsonLite.obj(
                 "id" to id,
                 "ok" to false,
-                "error" to (e.message ?: e::class.simpleName ?: "error"),
+                "error" to "${e.javaClass.simpleName}: ${e.message ?: "error"}",
             )
         }
-        println(response)
-        System.out.flush()
+        try {
+            println(response)
+            System.out.flush()
+        } catch (e: Throwable) {
+            System.err.println("stdout write failed: ${e.message}")
+            break
+        }
     }
+    System.err.println("scanner-bridge stdin closed; exiting")
     session.closeQuietly()
 }
 

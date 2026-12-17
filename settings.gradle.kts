@@ -1,5 +1,3 @@
-rootProject.name = "skoda-rapid-scanner"
-
 pluginManagement {
     repositories {
         google()
@@ -10,6 +8,13 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
+
+plugins {
+    // Auto-download JDK 17 for scanner-bridge while desktop stays on 21.
+    id("org.gradle.toolchains.foojay-resolver-convention") version "0.8.0"
+}
+
+rootProject.name = "skoda-rapid-scanner"
 
 dependencyResolutionManagement {
     repositories {

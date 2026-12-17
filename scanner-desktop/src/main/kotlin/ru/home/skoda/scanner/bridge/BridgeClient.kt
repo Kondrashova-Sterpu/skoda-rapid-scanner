@@ -12,15 +12,9 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Spawns the 32-bit `scanner-bridge` process and speaks NDJSON over stdin/stdout.
  *
- * Resolution order for Java:
- * 1. system property `skoda.bridge.java`
- * 2. env `SKODA_BRIDGE_JAVA`
- * 3. common 32-bit JDK paths under Program Files (x86)
- *
- * Resolution order for bridge JAR:
- * 1. `skoda.bridge.jar` / `SKODA_BRIDGE_JAR`
- * 2. `scanner-bridge/build/libs/scanner-bridge-1.0.0.jar` relative to CWD / repo root
- * 3. `bridge/scanner-bridge.jar` next to the app
+ * Env / properties:
+ * - `SKODA_BRIDGE_JAVA` / `skoda.bridge.java` → 32-bit java.exe
+ * - `SKODA_BRIDGE_JAR` / `skoda.bridge.jar` → scanner-bridge-*.jar
  */
 class BridgeClient(
     private val javaPath: String = BridgeLocator.findJava32(),
@@ -31,27 +25,69 @@ class BridgeClient(
     private var reader: BufferedReader? = null
     private val nextId = AtomicInteger(1)
     private val lock = Any()
+    private var lastExitCode: Int? = null
 
     val running: Boolean get() = process?.isAlive == true
 
     fun start() {
         if (running) return
+        BridgeLog.append("starting: java=$javaPath jar=$jarPath")
+
         val java = File(javaPath)
         val jar = File(jarPath)
-        require(java.isFile) {
-            "32-bit java not found at $javaPath. Set SKODA_BRIDGE_JAVA to …\\bin\\java.exe (x86 JDK 17)."
+        if (!java.isFile) {
+            error(
+                "SKODA_BRIDGE_JAVA is missing or not a file:\n  $javaPath\n" +
+                    "Install JDK 17 Windows x86 and set SKODA_BRIDGE_JAVA to …\\bin\\java.exe",
+            )
         }
-        require(jar.isFile) {
-            "Bridge JAR not found at $jarPath. Build with: gradlew :scanner-bridge:jar " +
-                "or set SKODA_BRIDGE_JAR."
+        if (!jar.isFile) {
+            error(
+                "Bridge JAR not found:\n  $jarPath\n" +
+                    "Run:  .\\gradlew.bat :scanner-bridge:jar\n" +
+                    "Or set SKODA_BRIDGE_JAR to the built scanner-bridge-1.0.0.jar",
+            )
         }
-        val pb = ProcessBuilder(java.absolutePath, "-jar", jar.absolutePath)
-            .redirectError(ProcessBuilder.Redirect.PIPE)
-        val p = pb.start()
-        // Drain stderr so the pipe never blocks.
+
+        val preflight = BridgeLocator.probeJvmBitness(java.absolutePath)
+        BridgeLog.append("preflight JVM bitness=$preflight for $javaPath")
+        when (preflight) {
+            "64" -> error(
+                "SKODA_BRIDGE_JAVA points to a 64-bit java.exe:\n  $javaPath\n" +
+                    "smj2534.dll needs a 32-bit JVM. Install Temurin/Adoptium JDK 17 x86 " +
+                    "under Program Files (x86) and set SKODA_BRIDGE_JAVA to that java.exe.",
+            )
+            "32" -> { /* ok */ }
+            else -> BridgeLog.append(
+                "WARNING: could not confirm JVM bitness (got '$preflight'). " +
+                    "Continuing; ping will re-check.",
+            )
+        }
+
+        val pb = ProcessBuilder(
+            java.absolutePath,
+            "-Xmx256m",
+            "-Dfile.encoding=UTF-8",
+            "-jar",
+            jar.absolutePath,
+        ).redirectError(ProcessBuilder.Redirect.PIPE)
+
+        val p = try {
+            pb.start()
+        } catch (e: Exception) {
+            error("failed to start bridge process: ${e.message}\njava=$javaPath\njar=$jarPath")
+        }
+
         Thread({
-            p.errorStream.bufferedReader().useLines { lines ->
-                lines.forEach { System.err.println("[bridge] $it") }
+            try {
+                p.errorStream.bufferedReader(StandardCharsets.UTF_8).use { br ->
+                    var line: String?
+                    while (br.readLine().also { line = it } != null) {
+                        BridgeLog.append(line!!)
+                    }
+                }
+            } catch (e: Exception) {
+                BridgeLog.append("stderr reader ended: ${e.message}")
             }
         }, "scanner-bridge-stderr").apply { isDaemon = true; start() }
 
@@ -59,34 +95,45 @@ class BridgeClient(
         writer = BufferedWriter(OutputStreamWriter(p.outputStream, StandardCharsets.UTF_8))
         reader = BufferedReader(InputStreamReader(p.inputStream, StandardCharsets.UTF_8))
 
-        val pong = call("ping")
+        // Give a crashed-on-startup jar a moment so we can report exit code + stderr.
+        Thread.sleep(50)
+        if (!p.isAlive) {
+            lastExitCode = p.exitValue()
+            error(deadBridgeMessage("exited immediately after start", lastExitCode))
+        }
+
+        val pong = try {
+            call("ping", timeoutHint = "ping")
+        } catch (e: Exception) {
+            error(deadBridgeMessage("ping failed: ${e.message}", exitCodeOrNull()))
+        }
         if (pong["ok"] != true) {
-            close()
-            error("bridge ping failed: $pong")
+            error("bridge ping returned error: ${pong["error"] ?: pong}\n${BridgeLog.recent()}")
         }
         val bitness = pong["bitness"]?.toString()
         if (bitness == "64") {
-            close()
+            closeQuietly(destroy = true)
             error(
-                "bridge JVM is 64-bit (bitness=$bitness). " +
-                    "Point SKODA_BRIDGE_JAVA at a 32-bit java.exe (JDK 17 x86).",
+                "Bridge process reports 64-bit JVM (bitness=$bitness).\n" +
+                    "SKODA_BRIDGE_JAVA must be 32-bit java.exe.\n  $javaPath",
             )
         }
+        BridgeLog.append("ready (bitness=$bitness)")
     }
 
     fun open(dllPath: String) {
         ensureStarted()
-        requireOk(call("open", "dll" to dllPath))
+        requireOk(call("open", "dll" to dllPath), "open")
     }
 
     fun connect(baud: Int = 500_000) {
         ensureStarted()
-        requireOk(call("connect", "baud" to baud))
+        requireOk(call("connect", "baud" to baud), "connect")
     }
 
     fun filter(tx: Int, rx: Int) {
         ensureStarted()
-        requireOk(call("filter", "tx" to tx, "rx" to rx))
+        requireOk(call("filter", "tx" to tx, "rx" to rx), "filter")
     }
 
     fun request(
@@ -103,21 +150,27 @@ class BridgeClient(
             "timeoutMs" to timeoutMs,
             "payloadHex" to payload.toHex(),
         )
-        requireOk(resp)
+        requireOk(resp, "request")
         return hexToBytes(resp["payloadHex"]?.toString() ?: "")
     }
 
     fun bridgeClose() {
         if (!running) return
         try {
-            requireOk(call("close"))
-        } catch (_: Exception) {
+            // Soft close — ignore protocol errors; process will be destroyed next.
+            call("close")
+        } catch (e: Exception) {
+            BridgeLog.append("close cmd: ${e.message}")
         }
     }
 
     override fun close() {
+        closeQuietly(destroy = true)
+    }
+
+    private fun closeQuietly(destroy: Boolean) {
         try {
-            bridgeClose()
+            if (destroy && running) bridgeClose()
         } catch (_: Exception) {
         }
         try {
@@ -129,9 +182,14 @@ class BridgeClient(
         } catch (_: Exception) {
         }
         process?.let { p ->
-            p.destroy()
-            p.waitFor(2, TimeUnit.SECONDS)
-            if (p.isAlive) p.destroyForcibly()
+            if (destroy) {
+                p.destroy()
+                p.waitFor(2, TimeUnit.SECONDS)
+                if (p.isAlive) p.destroyForcibly()
+            }
+            if (!p.isAlive) {
+                lastExitCode = runCatching { p.exitValue() }.getOrNull()
+            }
         }
         process = null
         writer = null
@@ -142,8 +200,16 @@ class BridgeClient(
         if (!running) start()
     }
 
-    private fun call(cmd: String, vararg fields: Pair<String, Any>): Map<String, Any?> {
+    private fun call(
+        cmd: String,
+        vararg fields: Pair<String, Any>,
+        timeoutHint: String = cmd,
+    ): Map<String, Any?> {
         synchronized(lock) {
+            val p = process
+            if (p == null || !p.isAlive) {
+                error(deadBridgeMessage("not running before $timeoutHint", lastExitCode ?: exitCodeOrNull()))
+            }
             val id = nextId.getAndIncrement()
             val req = buildString {
                 append('{')
@@ -159,19 +225,84 @@ class BridgeClient(
                 }
                 append('}')
             }
-            val w = writer ?: error("bridge not started")
-            val r = reader ?: error("bridge not started")
-            w.write(req)
-            w.newLine()
-            w.flush()
-            val line = r.readLine() ?: error("bridge closed unexpectedly")
-            return parseObject(line)
+            BridgeLog.append("→ $cmd id=$id")
+            val w = writer ?: error("bridge writer missing")
+            val r = reader ?: error("bridge reader missing")
+            try {
+                w.write(req)
+                w.newLine()
+                w.flush()
+            } catch (e: Exception) {
+                error(deadBridgeMessage("write failed on $cmd: ${e.message}", exitCodeOrNull()))
+            }
+
+            val line = try {
+                r.readLine()
+            } catch (e: Exception) {
+                error(deadBridgeMessage("read failed on $cmd: ${e.message}", exitCodeOrNull()))
+            }
+            if (line == null) {
+                error(deadBridgeMessage("closed unexpectedly during $cmd", exitCodeOrNull()))
+            }
+            // Skip blank / non-JSON noise on stdout without killing the session.
+            val jsonLine = line!!.trim().let { first ->
+                if (first.startsWith("{")) first
+                else {
+                    BridgeLog.append("skipping non-JSON stdout: $first")
+                    var next: String? = null
+                    repeat(5) {
+                        next = try {
+                            r.readLine()
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (next == null) {
+                            error(deadBridgeMessage("no JSON after noise during $cmd", exitCodeOrNull()))
+                        }
+                        if (next!!.trim().startsWith("{")) return@let next!!.trim()
+                        BridgeLog.append("skipping non-JSON stdout: ${next!!.trim()}")
+                    }
+                    error("bridge sent no JSON response for $cmd. Recent log:\n${BridgeLog.recent()}")
+                }
+            }
+            val parsed = parseObject(jsonLine)
+            if (parsed["ok"] == false) {
+                BridgeLog.append("← $cmd error: ${parsed["error"]}")
+            } else {
+                BridgeLog.append("← $cmd ok")
+            }
+            return parsed
         }
     }
 
-    private fun requireOk(resp: Map<String, Any?>) {
+    /**
+     * Command-level failures stay as exceptions to the caller but do **not**
+     * tear down the bridge process (unless it already died).
+     */
+    private fun requireOk(resp: Map<String, Any?>, cmd: String) {
         if (resp["ok"] != true) {
-            error(resp["error"]?.toString() ?: "bridge error: $resp")
+            val err = resp["error"]?.toString() ?: "bridge error: $resp"
+            error("$cmd failed: $err\n${BridgeLog.recent(20)}")
+        }
+    }
+
+    private fun exitCodeOrNull(): Int? {
+        val p = process ?: return lastExitCode
+        return if (!p.isAlive) runCatching { p.exitValue() }.getOrNull() else null
+    }
+
+    private fun deadBridgeMessage(why: String, exit: Int?): String = buildString {
+        append("bridge $why")
+        if (exit != null) append(" (exit=$exit)")
+        append('\n')
+        append("java=$javaPath\n")
+        append("jar=$jarPath\n")
+        val log = BridgeLog.recent(50)
+        if (log.isNotBlank()) {
+            append("── bridge log ──\n")
+            append(log)
+        } else {
+            append("(no bridge stderr captured yet)")
         }
     }
 
@@ -242,7 +373,6 @@ object BridgeLocator {
                 }
             }
         }
-        // Prefer jdk-17 paths
         candidates.sortedByDescending { it.contains("17") }.firstOrNull()?.let { return it }
         return File(pf86, """Eclipse Adoptium\jdk-17.0.13+11-hotspot\bin\java.exe""").absolutePath
     }
@@ -251,10 +381,7 @@ object BridgeLocator {
         System.getProperty("skoda.bridge.jar")?.takeIf { it.isNotBlank() }?.let { return it }
         System.getenv("SKODA_BRIDGE_JAR")?.takeIf { it.isNotBlank() }?.let { return it }
 
-        val names = listOf(
-            "scanner-bridge-1.0.0.jar",
-            "scanner-bridge.jar",
-        )
+        val names = listOf("scanner-bridge-1.0.0.jar", "scanner-bridge.jar")
         val dirs = listOf(
             File("scanner-bridge/build/libs"),
             File("../scanner-bridge/build/libs"),
@@ -267,11 +394,29 @@ object BridgeLocator {
                 val f = File(dir, name)
                 if (f.isFile) return f.absolutePath
             }
-            // any scanner-bridge*.jar
-            dir.listFiles { f -> f.isFile && f.name.startsWith("scanner-bridge") && f.name.endsWith(".jar") }
-                ?.firstOrNull()
-                ?.let { return it.absolutePath }
+            dir.listFiles { f ->
+                f.isFile && f.name.startsWith("scanner-bridge") && f.name.endsWith(".jar")
+            }?.firstOrNull()?.let { return it.absolutePath }
         }
         return File("scanner-bridge/build/libs/scanner-bridge-1.0.0.jar").absolutePath
+    }
+
+    /** Returns "32", "64", or "?" by probing `java -XshowSettings:property -version`. */
+    fun probeJvmBitness(javaExe: String): String {
+        return try {
+            val p = ProcessBuilder(javaExe, "-XshowSettings:property", "-version")
+                .redirectErrorStream(true)
+                .start()
+            val out = p.inputStream.bufferedReader().readText()
+            p.waitFor(5, TimeUnit.SECONDS)
+            val m = Regex("""sun\.arch\.data\.model\s*=\s*(\d+)""").find(out)
+            m?.groupValues?.get(1) ?: when {
+                out.contains("32-Bit", ignoreCase = true) -> "32"
+                out.contains("64-Bit", ignoreCase = true) -> "64"
+                else -> "?"
+            }
+        } catch (_: Exception) {
+            "?"
+        }
     }
 }

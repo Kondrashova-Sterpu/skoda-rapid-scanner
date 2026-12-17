@@ -1,12 +1,22 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     kotlin("jvm")
     application
 }
 
 kotlin {
-    // Bytecode is bitness-agnostic; launch the JAR with a *32-bit* JRE on Windows.
-    // Build with whatever JDK the machine has (21 here); runtime must be x86.
-    jvmToolchain(21)
+    // Runtime: 32-bit JDK *17* on Windows (x86). Emit class file version 61 (Java 17).
+    // Do not use toolchain 21 here — that produced UnsupportedClassVersionError on JDK 17.
+    jvmToolchain(17)
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
 }
 
 application {
