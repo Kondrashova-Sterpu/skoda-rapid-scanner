@@ -33,7 +33,7 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "SkodaRapidScanner"
             packageVersion = "1.0.0"
-            description = "Skoda Rapid 2018 diagnostic mini-app (Scanmatik J2534)"
+            description = "Диагностика Skoda Rapid 2018 (Scanmatik J2534)"
             vendor = "домашние поделки"
         }
     }
