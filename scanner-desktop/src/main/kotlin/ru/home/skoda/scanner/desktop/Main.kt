@@ -174,8 +174,8 @@ private fun ScannerApp(session: DiagnosticSession) {
         )
 
         Text(
-            "Windows: install Scanmatik J2534 from scanmatik.ru; use a 32-bit JVM to load smj2534.dll " +
-                "(or Mock for UI tests). Kotlin + Compose Desktop; shared scanner-common for Android later.",
+            "Windows: JDK 21 x64 app + 32-bit scanner-bridge (SKODA_BRIDGE_JAVA → x86 java.exe). " +
+                "Install Scanmatik J2534 from scanmatik.ru. Mock works without hardware/bridge.",
             style = MaterialTheme.typography.caption,
         )
     }

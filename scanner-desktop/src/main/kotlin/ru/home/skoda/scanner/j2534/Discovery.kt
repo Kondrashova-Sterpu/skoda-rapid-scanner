@@ -6,6 +6,9 @@ import java.io.File
 
 /** Discover registered J2534 PassThru libraries (Windows registry via `reg query`). */
 object WindowsJ2534Discovery : J2534DeviceDiscovery {
+    private const val DEFAULT_SCANMATIK_DLL =
+        """C:\Program Files (x86)\Scanmatik\smj2534.dll"""
+
     private val registryRoots = listOf(
         """HKLM\SOFTWARE\WOW6432Node\PassThruSupport.04.04""",
         """HKLM\SOFTWARE\PassThruSupport.04.04""",
@@ -46,10 +49,11 @@ object WindowsJ2534Discovery : J2534DeviceDiscovery {
     }
 
     private fun fallback(): List<J2534DeviceInfo> {
-        val dll = J2534Constants.DEFAULT_SCANMATIK_DLL
+        val dll = DEFAULT_SCANMATIK_DLL
+        val exists = File(dll).exists()
         return listOf(
             J2534DeviceInfo(
-                name = if (File(dll).isFile) "Scanmatik - SM2 USB" else "Scanmatik - SM2 USB (expected)",
+                name = if (exists) "Scanmatik - SM2 USB" else "Scanmatik - SM2 USB (expected)",
                 vendor = "Scanmatik",
                 functionLibrary = dll,
                 isScanmatik = true,

@@ -12,13 +12,18 @@ kotlin {
 
 dependencies {
     implementation(project(":scanner-common"))
+    // J2534 DLL access goes through scanner-bridge (32-bit process), not JNA in-process.
     implementation(compose.desktop.currentOs)
     implementation(compose.material)
     implementation(compose.foundation)
     implementation(compose.ui)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
-    implementation("net.java.dev.jna:jna:5.15.0")
     testImplementation(kotlin("test"))
+}
+
+// Build the bridge JAR before running the desktop app so BridgeClient can find it.
+afterEvaluate {
+    tasks.findByName("run")?.dependsOn(":scanner-bridge:jar")
 }
 
 compose.desktop {
