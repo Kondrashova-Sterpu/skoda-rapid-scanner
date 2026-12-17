@@ -1,19 +1,26 @@
+# Gradle / Kotlin
+.gradle/
+build/
+**/build/
+out/
+*.iml
+.idea/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+local.properties
+
+# Python (legacy — removed from tree)
 __pycache__/
 *.py[cod]
-*$py.class
-*.egg-info/
-.eggs/
-dist/
-build/
 .venv/
 venv/
-.env
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
-*.log
+*.egg-info/
+dist/
+
+# OS / misc
 .DS_Store
 Thumbs.db
-bridge/publish/
-*.user
-*.suo
+*.log
+.env
