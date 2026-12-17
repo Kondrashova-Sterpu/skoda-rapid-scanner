@@ -22,4 +22,5 @@ dependencyResolutionManagement {
 }
 
 include("scanner-common")
+include("scanner-bridge")
 include("scanner-desktop")
