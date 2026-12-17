@@ -9,60 +9,50 @@ Windows MVP diagnostic mini-app for **Škoda Rapid 2018** via **Scanmatik SM2** 
 
 **Kotlin** with:
 
-- `scanner-common` — OBD/UDS protocols, mock transport, session facade (no native deps; reusable for Android later)
-- `scanner-desktop` — **Compose Desktop** UI + **JNA** J2534 PassThru
+- `scanner-common` — OBD/UDS protocols, mock transport, session (Android-ready)
+- `scanner-desktop` — **Compose Desktop** UI (JDK 21 x64) + bridge client
+- `scanner-bridge` — **32-bit** helper: JNA → `smj2534.dll`, NDJSON over stdin/stdout
 
-**Why Compose Desktop (not Swing):** closer path to Compose Multiplatform / Android UI later, while keeping Windows-first MVP. Shared logic stays in `scanner-common`.
-
-> The earlier Python/Tkinter MVP was removed; Kotlin is the source of truth (see git history if needed).
+**Why Compose Desktop (not Swing):** path to Compose Multiplatform / Android later.
 
 ## What works (MVP)
 
 | Feature | Status |
 | --- | --- |
-| Connect (Mock) | Done — no hardware |
-| Connect (J2534 Scanmatik) | Scaffolded — needs Windows + driver + **32-bit JVM** |
+| Connect (Mock) | Done — no hardware / no bridge |
+| Connect (J2534 Scanmatik) | Via 32-bit bridge + Scanmatik driver |
 | List J2534 devices | Done (Windows registry via `reg query`) |
-| List ECUs (address sweep) | Best-effort probe of known OBD/VAG IDs |
-| Read / clear OBD DTCs | Done (Mode 03 / 04) |
-| Read / clear UDS DTCs | Done (0x19 / 0x14) |
-| Live engine params | Done (RPM, speed, coolant, MAP, throttle, IAT) |
+| List ECUs / VIN / DTC / live | Done |
 | Coding / flashing | **Out of scope** |
 
-## 32-bit DLL constraint
+## 32-bit DLL → bridge
 
-Scanmatik `smj2534.dll` is **32-bit**. A 64-bit JVM cannot load it via JNA.
+`smj2534.dll` cannot load in a 64-bit JVM (`%1 is not a Win32 application`).  
+Desktop stays on JDK 21 x64; bridge runs under **JDK 17 x86**. See [docs/bridge-32bit.md](docs/bridge-32bit.md).
 
-- Prefer a **32-bit JDK 17+** on Windows for in-process J2534
-- Or (future) a small 32-bit bridge process + 64-bit Compose UI
-- Mock mode works on any JVM (including this Linux CI / 64-bit)
-
-## Requirements
-
-- JDK 21+ recommended (17+ OK; **32-bit** JDK required for real Scanmatik hardware)
-- Windows 10/11 + Scanmatik SM2 J2534 driver from [scanmatik.ru](https://scanmatik.ru/) — see [docs/install-scanmatik.md](docs/install-scanmatik.md)
-- Gradle Wrapper (`./gradlew`)
-
-## How to run
+## How to run (Windows)
 
 ```powershell
-# Tests (mock — any OS)
-.\gradlew.bat :scanner-common:test
+# 1) Build bridge JAR (any JDK)
+.\gradlew.bat :scanner-bridge:jar
 
-# Desktop UI
+# 2) Point at 32-bit java.exe (Adoptium/Temurin x86 JDK 17)
+$env:SKODA_BRIDGE_JAVA = "C:\Program Files (x86)\Eclipse Adoptium\jdk-17.*\bin\java.exe"
+$env:SKODA_BRIDGE_JAR  = "$PWD\scanner-bridge\build\libs\scanner-bridge-1.0.0.jar"
+
+# 3) Desktop UI (JDK 21 x64 is fine)
 .\gradlew.bat :scanner-desktop:run
+# Mock connect  → no adapter
+# J2534 connect → uses bridge + smj2534.dll
 ```
 
 ```bash
-./gradlew :scanner-common:test
-./gradlew :scanner-desktop:run   # GUI; use Mock connect without adapter
+# Linux / CI — mock only
+./gradlew :scanner-common:test :scanner-bridge:test
+./gradlew :scanner-desktop:compileKotlin
 ```
 
-If `gradle/wrapper/gradle-wrapper.jar` is missing (e.g. partial mirror), install Gradle 8.11+ and run `gradle wrapper`, or copy the jar from the Origin clone.
-
-## Architecture / Android
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/android-path.md](docs/android-path.md).
+Driver install: [docs/install-scanmatik.md](docs/install-scanmatik.md). Architecture: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Safety
 

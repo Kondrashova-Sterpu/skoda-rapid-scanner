@@ -12,15 +12,16 @@ Drivers are **not** bundled. Install from the vendor.
    - Entry **Scanmatik - SM2 USB** with `FunctionLibrary` → `smj2534.dll`
 4. Optional: **SM2 J2534-RP1210 Configurator** for Wi‑Fi/Bluetooth PassThru (still Windows).
 5. Close the Scanmatik diagnostic app before using this scanner.
-6. Use a **32-bit JDK**, then **J2534 connect** in the app.
+6. Install **JDK 17 Windows x86** for the bridge and **JDK 21 x64** for the Compose app — see [bridge-32bit.md](bridge-32bit.md).
 
-## JVM bitness check
+## JVM bitness
 
-```text
-java -version
-# Ensure you launched a 32-bit JDK (vendor installers label x86 / win32).
-# On 64-bit-only JDK, JNA LoadLibrary of smj2534.dll will fail — use Mock until a 32-bit JDK or bridge is available.
-```
+| Process | JVM | Loads DLL? |
+| --- | --- | --- |
+| `scanner-desktop` | 64-bit OK | No — talks to bridge |
+| `scanner-bridge` | **must be 32-bit** | Yes — JNA → `smj2534.dll` |
+
+If the **desktop** process still errors with `%1 is not a Win32 application`, something is loading the DLL in-process (old build). Use a current build that goes through the bridge.
 
 ## Official API notes
 
@@ -30,7 +31,8 @@ java -version
 
 | Symptom | Likely cause |
 | --- | --- |
-| UnsatisfiedLinkError / cannot load DLL | 64-bit JVM |
+| `%1 is not a Win32 application` | 64-bit process loading DLL — use bridge + x86 Java |
+| Bridge JAR / java not found | Set `SKODA_BRIDGE_JAR` / `SKODA_BRIDGE_JAVA` |
 | Device in use | Scanmatik app still open |
 | Timeout | Ignition off / no ISO15765 |
 | Empty device list | Driver not installed |
