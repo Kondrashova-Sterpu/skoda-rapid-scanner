@@ -58,6 +58,8 @@ Scanmatik `smj2534.dll` is **32-bit**. A 64-bit JVM cannot load it via JNA.
 ./gradlew :scanner-desktop:run   # GUI; use Mock connect without adapter
 ```
 
+If `gradle/wrapper/gradle-wrapper.jar` is missing (e.g. partial mirror), install Gradle 8.11+ and run `gradle wrapper`, or copy the jar from the Origin clone.
+
 ## Architecture / Android
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/android-path.md](docs/android-path.md).
